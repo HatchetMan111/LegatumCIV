@@ -6,6 +6,10 @@
 
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
+# pct exec liefert ein minimales Environment — PATH und HOME explizit setzen,
+# damit Tools in /usr/local/bin (wasm-pack) und ~/.cargo/bin (cargo) gefunden werden
+export HOME="${HOME:-/root}"
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${HOME}/.cargo/bin"
 
 PORT="@@PORT@@"
 VERSION="@@VERSION@@"
@@ -36,16 +40,16 @@ trap ct_err ERR
 
 msg() { printf '\n\033[1;36m▶ %s\033[0m\n' "$*"; }
 
-msg "1/8 Systempakete (nginx, git, curl, rsync)"
+msg "1/8 Systempakete (nginx, git, curl, rsync, build-essential für den WASM-Build)"
 apt-get update -qq
-apt-get install -y --no-install-recommends nginx git curl ca-certificates rsync
+apt-get install -y --no-install-recommends nginx git curl ca-certificates rsync build-essential
 
 msg "2/8 Node.js 22"
 if ! command -v node >/dev/null 2>&1 || [ "$(node -v | grep -oP '^v\K[0-9]+' | head -1)" -lt 22 ]; then
     curl -fsSL https://deb.nodesource.com/setup_22.x | bash - >/dev/null
     apt-get install -y nodejs
 fi
-echo "node $(node -v)"
+node -v
 
 msg "3/8 Rust-Toolchain 1.98.1 (rustup) + wasm32-Target"
 if ! command -v cargo >/dev/null 2>&1; then
@@ -55,13 +59,19 @@ fi
 if [ -f "$HOME/.cargo/env" ]; then
     . "$HOME/.cargo/env"
 fi
-echo "cargo $(cargo --version)"
+cargo --version
 
 msg "4/8 wasm-pack ${WASM_PACK_VER}"
 if ! command -v wasm-pack >/dev/null 2>&1; then
-    curl -fsSL "$WASM_PACK_URL" | tar xz -C /usr/local/bin --strip-components=1
+    # Download in Datei (statt Pipe): Größe + Archiv-Integrität sind prüfbar
+    curl -fsSL "$WASM_PACK_URL" -o /tmp/wasm-pack.tgz
+    echo "wasm-pack-Tarball: $(wc -c < /tmp/wasm-pack.tgz) Bytes"
+    tar tzf /tmp/wasm-pack.tgz >/dev/null
+    tar xzf /tmp/wasm-pack.tgz -C /usr/local/bin --strip-components=1
+    rm -f /tmp/wasm-pack.tgz
+    hash -r
 fi
-echo "wasm-pack $(wasm-pack --version)"
+wasm-pack --version
 
 msg "5/8 Legatum-Quellcode auschecken ($VERSION)"
 if [ ! -d "$SRC/.git" ]; then
@@ -167,7 +177,7 @@ systemctl enable --now nginx
 systemctl restart nginx
 
 msg "8/8 Verifikation"
-echo "nginx: $(systemctl is-active nginx)"
+systemctl is-active nginx
 curl -sf -o /dev/null "http://127.0.0.1:${PORT}/" || { echo "✗ HTTP-Check auf Port ${PORT} fehlgeschlagen" >&2; exit 1; }
 echo "HTTP :${PORT}/ → OK"
 wasm_asset="$(find "$WEB/assets" -name '*.wasm' -printf '%f\n' 2>/dev/null | head -1 || true)"
