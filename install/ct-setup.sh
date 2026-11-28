@@ -111,18 +111,22 @@ msg "7/8 nginx konfigurieren (Port $PORT)"
 CSP="$(grep -m1 '^ *Content-Security-Policy:' "$WEB/_headers" 2>/dev/null | sed 's/^ *//' || true)"
 [ -n "$CSP" ] || CSP="$CSP_FALLBACK"
 
+# MIME: Debian-13-mime.types enthält application/wasm + image/webp bereits.
+# Kein eigener types-Block im Server: der würde die komplette MIME-Tabelle
+# ersetzen, und include INNERHALB von types scheitert an Debians
+# "types {"-Wrapper (unexpected "{"). Für ältere Dateien hier ergänzen:
+if ! grep -q 'application/wasm' /etc/nginx/mime.types; then
+    sed -i '/^types {/a\    application/wasm wasm;' /etc/nginx/mime.types
+fi
+if ! grep -q 'image/webp' /etc/nginx/mime.types; then
+    sed -i '/^types {/a\    image/webp webp;' /etc/nginx/mime.types
+fi
+
 cat > /etc/nginx/sites-available/legatum <<NGINX
 server {
     listen ${PORT} default_server;
     listen [::]:${PORT} default_server;
     server_name _;
-
-    # Komplette MIME-Tabelle + WebP/WASM (guaranteed mapping)
-    types {
-        include /etc/nginx/mime.types;
-        application/wasm wasm;
-        image/webp webp;
-    }
 
     root ${WEB};
     index index.html;
