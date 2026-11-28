@@ -15,8 +15,10 @@
 #  Testlauf:      LEGATUM_DRY_RUN=1 vor den Einzeiler setzen (nichts wird ausgeführt)
 #
 #  Hinweis Ressourcen: Der WASM-Build läuft im Container (Rust 1.98.1,
-#  ~10–25 min). Danach läuft der CT als reiner nginx-Dateiserver mit <100 MB
-#  RAM. Standard-RAM ist daher bewusst 3 GB (nur für den Build nötig).
+#  ~10–25 min, bis zu 2 rustc-Prozesse à ~2 GB). Danach läuft der CT als
+#  reiner nginx-Dateiserver mit <100 MB RAM. Standard-RAM ist daher bewusst
+#  4 GB; bei weniger RAM baut der Payload automatisch seriell (1 Job).
+#  Bestehende CTs werden im Update-Modus automatisch hochgesetzt.
 # ═══════════════════════════════════════════════════════════════════════════
 set -euo pipefail
 
@@ -35,11 +37,11 @@ CTID="${CTID:-}"                 # leer → nächste freie ID
 HN="$APP"                        # Containername/Hostname
 PORT="${PORT:-8480}"             # Web-UI-Port
 CORES="${CORES:-2}"              # vCPUs (Build nutzt alle)
-RAM_MB="${RAM_MB:-3072}"         # RAM in MB (Build braucht ~2,5 GB; danach <100 MB)
+RAM_MB="${RAM_MB:-4096}"         # RAM in MB (Build: 2 rustc-Prozesse à ~2 GB; danach <100 MB)
 DISK_GB="${DISK_GB:-12}"         # rootfs in GB (Toolchain + Quellcode bleiben für Updates)
 STORAGE="${STORAGE:-local-lvm}"  # Proxmox-Storage für rootfs
 BRIDGE="${BRIDGE:-vmbr0}"        # Netzwerk-Bridge
-SWAP_MB="${SWAP_MB:-512}"
+SWAP_MB="${SWAP_MB:-1024}"
 
 LEGATUM_WEBP="${LEGATUM_WEBP:-1}"       # 0 = PNG statt WebP (schnellerer Build, größere Ladezeit)
 LEGATUM_WASM_NO_OPT="${LEGATUM_WASM_NO_OPT:-1}"  # 1 = wasm-opt überspringen (weniger RAM, leicht größeres WASM)
@@ -194,6 +196,15 @@ existing_ct="$(find_ct_by_hostname || true)"
 if [ -n "$existing_ct" ]; then
     CTID="$existing_ct"
     ok "bestehender CT gefunden: $CTID ($HN) – Update-Modus"
+    # Selbstheilung: Ressourcen anheben, wenn der bestehende CT zu klein ist
+    # (z. B. OOM-Fix: alter Standard 3 GB/512 MB → 4 GB/1 GB für den Build)
+    cur_mem="$(pct config "$CTID" | awk '/^memory:/ {print $2}')"
+    cur_swap="$(pct config "$CTID" | awk '/^swap:/ {print $2}')"
+    if [ "${cur_mem:-0}" -lt "$RAM_MB" ] || [ "${cur_swap:-0}" -lt "$SWAP_MB" ]; then
+        msg "hebe Ressourcen an: RAM ${cur_mem:-?} → ${RAM_MB} MB, Swap ${cur_swap:-?} → ${SWAP_MB} MB"
+        run pct set "$CTID" --memory "$RAM_MB" --swap "$SWAP_MB"
+        run pct reboot "$CTID"
+    fi
 else
     msg "erstelle CT $CTID ('$HN'): ${CORES} vCPU / ${RAM_MB} MB RAM / ${DISK_GB} GB @ $STORAGE"
     run pct create "$CTID" "local:vztmpl/$TEMPLATE" \

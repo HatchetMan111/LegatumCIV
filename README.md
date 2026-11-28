@@ -61,7 +61,7 @@ Danach einfach im Browser (Laptop/Desktop, Chrome empfohlen – keine Smartphone
 | `CTID` | nächste freie | Container-ID |
 | `PORT` | `8480` | Web-UI-Port |
 | `CORES` | `2` | vCPUs (Build nutzt alle) |
-| `RAM_MB` | `3072` | RAM in MB – bewusst groß wegen des Builds im CT |
+| `RAM_MB` | `4096` | RAM in MB – bewusst groß wegen des Builds im CT (2 rustc-Prozesse à ~2 GB); bei <4 GB RAM baut der Payload automatisch seriell; bestehende CTs werden im Update-Modus automatisch hochgesetzt |
 | `DISK_GB` | `12` | rootfs (Toolchain + Quellcode bleiben für Updates liegen) |
 | `STORAGE` | `local-lvm` | Proxmox-Storage |
 | `BRIDGE` | `vmbr0` | Netz-Bridge |

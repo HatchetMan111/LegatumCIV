@@ -88,8 +88,14 @@ if [ -f "$WEB/.legatum-ref" ] && [ "$(cat "$WEB/.legatum-ref")" = "$VERSION" ] \
 fi
 
 if [ "$build_needed" = "1" ]; then
-    msg "6/8 WASM-Engine bauen (5–15 min, $(nproc) Kerne)..."
-    CARGO_BUILD_JOBS="$CORES" LEGATUM_WASM_NO_OPT="$NO_OPT" scripts/build-wasm.sh
+    # RAM-abhängige Parallelität: jeder rustc-Prozess kann ~2 GB fassen (SIGKILL=OOM-Gefahr);
+    # bei <4 GB RAM seriell bauen, sonst alle Kerne nutzen
+    mem_mb="$(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo)"
+    build_jobs="$CORES"
+    [ "$mem_mb" -ge 4096 ] || build_jobs=1
+    msg "6/8 WASM-Engine bauen (RAM ${mem_mb} MB → ${build_jobs} Job(s), ~10–25 min)..."
+    free -m | head -2
+    CARGO_BUILD_JOBS="$build_jobs" LEGATUM_WASM_NO_OPT="$NO_OPT" scripts/build-wasm.sh
     msg "     Web-UI bauen (Vite, Relay=none, WebP=$WEBP)..."
     LEGATUM_RELAY_URL=none LEGATUM_WEBP="$WEBP" scripts/build-web.sh --skip-wasm
     msg "     Deploy nach $WEB"
